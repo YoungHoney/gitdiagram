@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const provider = getProvider();
     const model = getModel(provider);
 
-    if (isComplimentaryGateEnabled() && !apiKey) {
+    if (isComplimentaryGateEnabled() && !apiKey && provider !== "lmstudio") {
       if (provider !== "openai") {
         return NextResponse.json({
           ok: false,

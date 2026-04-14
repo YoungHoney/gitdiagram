@@ -1,5 +1,9 @@
 import { getJsonObject, putJsonObject } from "./r2";
-import { readRequiredEnv } from "./config";
+import {
+  isLocalStorageProvider,
+  readEnvValue,
+  readRequiredEnv,
+} from "./config";
 import {
   BROWSE_PAGE_SIZE,
   BROWSE_SORTS,
@@ -41,6 +45,15 @@ export class BrowseIndexNotFoundError extends Error {
 }
 
 function getPublicBucket(): string {
+  const configuredBucket = readEnvValue("R2_PUBLIC_BUCKET");
+  if (configuredBucket) {
+    return configuredBucket;
+  }
+
+  if (isLocalStorageProvider()) {
+    return "gitdiagram-public";
+  }
+
   return readRequiredEnv("R2_PUBLIC_BUCKET");
 }
 

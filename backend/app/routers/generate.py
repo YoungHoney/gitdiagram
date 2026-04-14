@@ -221,7 +221,7 @@ async def get_generation_cost(request: Request):
 
         provider = get_provider()
         model = get_model(provider)
-        if is_complimentary_gate_enabled() and not parsed.api_key:
+        if is_complimentary_gate_enabled() and not parsed.api_key and provider != "lmstudio":
             if provider != "openai":
                 return JSONResponse(
                     {
@@ -405,7 +405,7 @@ async def generate_stream(request: Request):
 
         try:
             await _ensure_client_connected(request)
-            if is_complimentary_gate_enabled() and not parsed.api_key:
+            if is_complimentary_gate_enabled() and not parsed.api_key and provider != "lmstudio":
                 if provider != "openai":
                     error_message = get_complimentary_provider_mismatch_message()
                     audit = _set_failure(
@@ -576,7 +576,12 @@ async def generate_stream(request: Request):
                     "quotaResetAt": quota_reservation.quota_reset_at,
                 }
 
-            if token_count > 50000 and token_count < 195000 and not parsed.api_key:
+            if (
+                token_count > 50000
+                and token_count < 195000
+                and not parsed.api_key
+                and provider != "lmstudio"
+            ):
                 error_message = (
                     "File tree and README combined exceeds token limit (50,000). "
                     f"This repository is too large for free generation. Provide your own {provider_label} API key to continue."
@@ -660,6 +665,7 @@ async def generate_stream(request: Request):
                             model=model,
                             usage=explanation_usage,
                             approximate=False,
+                            provider=provider,
                         ),
                         "createdAt": _now_iso(),
                     },
@@ -735,6 +741,7 @@ async def generate_stream(request: Request):
                                 model=model,
                                 usage=usage,
                                 approximate=False,
+                                provider=provider,
                             ),
                             "createdAt": _now_iso(),
                         },
@@ -850,6 +857,7 @@ async def generate_stream(request: Request):
                     model=model,
                     usage=sum_generation_usage(*actual_usages),
                     approximate=False,
+                    provider=provider,
                 )
                 if has_complete_measured_usage
                 else {

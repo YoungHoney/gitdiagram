@@ -128,6 +128,7 @@ export async function estimateGenerationCost(params: {
   }
 
   const costSummary = createEstimateCostSummary({
+    provider: params.provider,
     model: params.model,
     explanationInputTokens: explanationCount.inputTokens,
     graphStaticInputTokens: graphStaticCount.inputTokens,
@@ -139,6 +140,7 @@ export async function estimateGenerationCost(params: {
     params.model,
     costSummary.usage.inputTokens,
     costSummary.usage.outputTokens,
+    params.provider,
   );
 
   return {

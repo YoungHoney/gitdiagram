@@ -48,6 +48,12 @@ describe("complimentary gate", () => {
         model: "openai/gpt-5.4",
       }),
     ).toBe(false);
+    expect(
+      shouldApplyComplimentaryGate({
+        provider: "lmstudio",
+        model: "local-model",
+      }),
+    ).toBe(false);
   });
 
   it("matches the complimentary family by resolved pricing model", () => {

@@ -1,15 +1,39 @@
 import { createHmac } from "node:crypto";
 
 import type { ArtifactVisibility } from "~/server/storage/types";
-import { readRequiredEnv } from "~/server/storage/config";
+import {
+  isLocalStorageProvider,
+  readEnvValue,
+  readRequiredEnv,
+} from "~/server/storage/config";
 
 function normalizeSegment(value: string): string {
   return encodeURIComponent(value.trim().toLowerCase());
 }
 
 function createPatNamespace(githubPat: string): string {
-  const secret = readRequiredEnv("CACHE_KEY_SECRET");
+  const secret =
+    readEnvValue("CACHE_KEY_SECRET") ??
+    (isLocalStorageProvider() ? "gitdiagram-local-dev-secret" : undefined);
+  if (!secret) {
+    throw new Error("Missing CACHE_KEY_SECRET.");
+  }
   return createHmac("sha256", secret).update(githubPat.trim()).digest("hex");
+}
+
+function getBucketName(name: "R2_PUBLIC_BUCKET" | "R2_PRIVATE_BUCKET"): string {
+  const configuredBucket = readEnvValue(name);
+  if (configuredBucket) {
+    return configuredBucket;
+  }
+
+  if (isLocalStorageProvider()) {
+    return name === "R2_PUBLIC_BUCKET"
+      ? "gitdiagram-public"
+      : "gitdiagram-private";
+  }
+
+  return readRequiredEnv(name);
 }
 
 export interface StorageLocation {
@@ -25,7 +49,7 @@ export function getPublicLocation(username: string, repo: string): StorageLocati
 
   return {
     visibility: "public",
-    bucket: readRequiredEnv("R2_PUBLIC_BUCKET"),
+    bucket: getBucketName("R2_PUBLIC_BUCKET"),
     artifactKey: `public/v1/${normalizedUsername}/${normalizedRepo}.json`,
     statusKey: `status:v1:public:${normalizedUsername}:${normalizedRepo}`,
   };
@@ -42,7 +66,7 @@ export function getPrivateLocation(
 
   return {
     visibility: "private",
-    bucket: readRequiredEnv("R2_PRIVATE_BUCKET"),
+    bucket: getBucketName("R2_PRIVATE_BUCKET"),
     artifactKey: `private/v1/${namespace}/${normalizedUsername}/${normalizedRepo}.json`,
     statusKey: `status:v1:private:${namespace}:${normalizedUsername}:${normalizedRepo}`,
   };

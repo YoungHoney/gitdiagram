@@ -26,6 +26,20 @@ def test_estimate_text_token_cost_uses_gpt_5_4_mini_pricing():
     assert cost_usd == 5.25
 
 
+def test_estimate_text_token_cost_treats_lmstudio_as_zero_cost():
+    cost_usd, pricing_model, pricing = estimate_text_token_cost_usd(
+        model="local-model",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        provider="lmstudio",
+    )
+
+    assert pricing_model == "lmstudio-local"
+    assert pricing.input_per_million_usd == 0
+    assert pricing.output_per_million_usd == 0
+    assert cost_usd == 0
+
+
 def test_normalize_generation_usage_maps_usage_payload():
     usage = normalize_generation_usage(
         SimpleNamespace(
@@ -45,6 +59,25 @@ def test_normalize_generation_usage_maps_usage_payload():
     assert usage.reasoning_tokens == 12
 
 
+def test_normalize_generation_usage_maps_chat_completion_usage_payload():
+    usage = normalize_generation_usage(
+        SimpleNamespace(
+            prompt_tokens=90,
+            completion_tokens=45,
+            total_tokens=135,
+            prompt_tokens_details=SimpleNamespace(cached_tokens=12),
+            completion_tokens_details=SimpleNamespace(reasoning_tokens=5),
+        )
+    )
+
+    assert usage is not None
+    assert usage.input_tokens == 90
+    assert usage.output_tokens == 45
+    assert usage.total_tokens == 135
+    assert usage.cached_input_tokens == 12
+    assert usage.reasoning_tokens == 5
+
+
 def test_create_estimate_cost_summary_uses_stage_caps():
     summary = create_estimate_cost_summary(
         model="gpt-5.4-mini",
@@ -58,3 +91,16 @@ def test_create_estimate_cost_summary_uses_stage_caps():
     assert summary["usage"]["inputTokens"] == 12300
     assert summary["usage"]["outputTokens"] == 18000
     assert "configured output caps" in summary["note"]
+
+
+def test_create_estimate_cost_summary_uses_zero_cost_for_lmstudio():
+    summary = create_estimate_cost_summary(
+        provider="lmstudio",
+        model="local-model",
+        explanation_input_tokens=100,
+        graph_static_input_tokens=200,
+        approximate=True,
+    )
+
+    assert summary["amountUsd"] == 0
+    assert summary["pricingModel"] == "lmstudio-local"

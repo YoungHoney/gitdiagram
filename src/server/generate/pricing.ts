@@ -12,10 +12,18 @@ interface RawResponseUsage {
   input_tokens?: number;
   output_tokens?: number;
   total_tokens?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
   input_tokens_details?: {
     cached_tokens?: number;
   };
+  prompt_tokens_details?: {
+    cached_tokens?: number;
+  };
   output_tokens_details?: {
+    reasoning_tokens?: number;
+  };
+  completion_tokens_details?: {
     reasoning_tokens?: number;
   };
 }
@@ -85,7 +93,19 @@ export function estimateTextTokenCostUsd(
   model: string,
   inputTokens: number,
   outputTokens: number,
+  provider?: string,
 ): { costUsd: number; pricingModel: string; pricing: ModelPricing } {
+  if (provider === "lmstudio") {
+    return {
+      costUsd: 0,
+      pricingModel: "lmstudio-local",
+      pricing: {
+        inputPerMillionUsd: 0,
+        outputPerMillionUsd: 0,
+      },
+    };
+  }
+
   const pricingModel = resolvePricingModel(model);
   const pricing = MODEL_PRICING[pricingModel] ?? DEFAULT_PRICING;
   const inputCost = (Math.max(inputTokens, 0) / 1_000_000) * pricing.inputPerMillionUsd;
@@ -106,11 +126,15 @@ export function normalizeGenerationUsage(
     return null;
   }
 
-  const inputTokens = usage.input_tokens ?? 0;
-  const outputTokens = usage.output_tokens ?? 0;
+  const inputTokens = usage.input_tokens ?? usage.prompt_tokens ?? 0;
+  const outputTokens = usage.output_tokens ?? usage.completion_tokens ?? 0;
   const totalTokens = usage.total_tokens ?? inputTokens + outputTokens;
-  const cachedInputTokens = usage.input_tokens_details?.cached_tokens;
-  const reasoningTokens = usage.output_tokens_details?.reasoning_tokens;
+  const cachedInputTokens =
+    usage.input_tokens_details?.cached_tokens ??
+    usage.prompt_tokens_details?.cached_tokens;
+  const reasoningTokens =
+    usage.output_tokens_details?.reasoning_tokens ??
+    usage.completion_tokens_details?.reasoning_tokens;
 
   return {
     inputTokens,
@@ -165,11 +189,13 @@ export function createCostSummary(params: {
   usage: GenerationTokenUsage;
   approximate: boolean;
   note?: string;
+  provider?: string;
 }): GenerationCostSummary {
   const { costUsd, pricingModel } = estimateTextTokenCostUsd(
     params.model,
     params.usage.inputTokens,
     params.usage.outputTokens,
+    params.provider,
   );
 
   return {
@@ -190,6 +216,7 @@ export function createEstimateCostSummary(params: {
   approximate: boolean;
   note?: string;
   graphAttemptCount?: number;
+  provider?: string;
 }): GenerationCostSummary {
   const graphAttemptCount = params.graphAttemptCount ?? 1;
   const usage: GenerationTokenUsage = {
@@ -212,5 +239,6 @@ export function createEstimateCostSummary(params: {
     note:
       params.note ??
       "Estimate assumes one graph-planning attempt and the configured output caps.",
+    provider: params.provider,
   });
 }

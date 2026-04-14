@@ -89,6 +89,7 @@ async def estimate_generation_cost(
         note_parts.append("Some input tokens were approximated with a conservative local fallback.")
 
     cost_summary = create_estimate_cost_summary(
+        provider=provider,
         model=model,
         explanation_input_tokens=explanation_count,
         graph_static_input_tokens=graph_static_count,
@@ -99,6 +100,7 @@ async def estimate_generation_cost(
         model=model,
         input_tokens=cost_summary["usage"]["inputTokens"],
         output_tokens=cost_summary["usage"]["outputTokens"],
+        provider=provider,
     )
 
     return {

@@ -100,7 +100,12 @@ def estimate_text_token_cost_usd(
     model: str,
     input_tokens: int,
     output_tokens: int,
+    provider: str | None = None,
 ) -> tuple[float, str, ModelPricing]:
+    if provider == "lmstudio":
+        zero_pricing = ModelPricing(input_per_million_usd=0.0, output_per_million_usd=0.0)
+        return (0.0, "lmstudio-local", zero_pricing)
+
     pricing_model = resolve_pricing_model(model)
     pricing = MODEL_PRICING.get(pricing_model, DEFAULT_PRICING)
     input_cost = (max(input_tokens, 0) / 1_000_000) * pricing.input_per_million_usd
@@ -115,16 +120,37 @@ def normalize_generation_usage(usage: Any) -> GenerationTokenUsage | None:
     input_tokens = getattr(usage, "input_tokens", None)
     output_tokens = getattr(usage, "output_tokens", None)
     total_tokens = getattr(usage, "total_tokens", None)
+    prompt_tokens = getattr(usage, "prompt_tokens", None)
+    completion_tokens = getattr(usage, "completion_tokens", None)
     input_token_details = getattr(usage, "input_tokens_details", None)
     output_token_details = getattr(usage, "output_tokens_details", None)
+    prompt_token_details = getattr(usage, "prompt_tokens_details", None)
+    completion_token_details = getattr(usage, "completion_tokens_details", None)
     cached_input_tokens = getattr(input_token_details, "cached_tokens", None)
     reasoning_tokens = getattr(output_token_details, "reasoning_tokens", None)
+    if not isinstance(cached_input_tokens, int):
+        cached_input_tokens = getattr(prompt_token_details, "cached_tokens", None)
+    if not isinstance(reasoning_tokens, int):
+        reasoning_tokens = getattr(completion_token_details, "reasoning_tokens", None)
 
-    if not isinstance(input_tokens, int) and not isinstance(output_tokens, int):
+    if (
+        not isinstance(input_tokens, int)
+        and not isinstance(output_tokens, int)
+        and not isinstance(prompt_tokens, int)
+        and not isinstance(completion_tokens, int)
+    ):
         return None
 
-    resolved_input_tokens = input_tokens if isinstance(input_tokens, int) else 0
-    resolved_output_tokens = output_tokens if isinstance(output_tokens, int) else 0
+    resolved_input_tokens = (
+        input_tokens
+        if isinstance(input_tokens, int)
+        else prompt_tokens if isinstance(prompt_tokens, int) else 0
+    )
+    resolved_output_tokens = (
+        output_tokens
+        if isinstance(output_tokens, int)
+        else completion_tokens if isinstance(completion_tokens, int) else 0
+    )
     resolved_total_tokens = (
         total_tokens
         if isinstance(total_tokens, int)
@@ -197,11 +223,13 @@ def create_cost_summary(
     usage: GenerationTokenUsage,
     approximate: bool,
     note: str | None = None,
+    provider: str | None = None,
 ) -> dict[str, Any]:
     cost_usd, pricing_model, _pricing = estimate_text_token_cost_usd(
         model=model,
         input_tokens=usage.input_tokens,
         output_tokens=usage.output_tokens,
+        provider=provider,
     )
     payload: dict[str, Any] = {
         "kind": kind,
@@ -224,6 +252,7 @@ def create_estimate_cost_summary(
     approximate: bool,
     note: str | None = None,
     graph_attempt_count: int = 1,
+    provider: str | None = None,
 ) -> dict[str, Any]:
     usage = GenerationTokenUsage(
         input_tokens=(
@@ -250,6 +279,7 @@ def create_estimate_cost_summary(
         model=model,
         usage=usage,
         approximate=approximate,
+        provider=provider,
         note=note
         or "Estimate assumes one graph-planning attempt and the configured output caps.",
     )

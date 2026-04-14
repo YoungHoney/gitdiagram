@@ -1,8 +1,9 @@
-export type AIProvider = "openai" | "openrouter";
+export type AIProvider = "openai" | "openrouter" | "lmstudio";
 
 const DEFAULT_PROVIDER: AIProvider = "openai";
 const DEFAULT_OPENAI_MODEL = "gpt-5.4-mini";
 const DEFAULT_OPENROUTER_MODEL = "openai/gpt-5.4";
+const DEFAULT_LMSTUDIO_MODEL = "local-model";
 
 function readEnvValue(name: string): string | undefined {
   const value = process.env[name]?.trim();
@@ -10,9 +11,14 @@ function readEnvValue(name: string): string | undefined {
 }
 
 function normalizeProvider(value?: string): AIProvider {
-  return value?.trim().toLowerCase() === "openrouter"
-    ? "openrouter"
-    : DEFAULT_PROVIDER;
+  const normalized = value?.trim().toLowerCase();
+  if (normalized === "openrouter") {
+    return "openrouter";
+  }
+  if (normalized === "lmstudio") {
+    return "lmstudio";
+  }
+  return DEFAULT_PROVIDER;
 }
 
 export function getProvider(overrideProvider?: string): AIProvider {
@@ -20,7 +26,13 @@ export function getProvider(overrideProvider?: string): AIProvider {
 }
 
 export function getProviderLabel(provider: AIProvider): string {
-  return provider === "openrouter" ? "OpenRouter" : "OpenAI";
+  if (provider === "openrouter") {
+    return "OpenRouter";
+  }
+  if (provider === "lmstudio") {
+    return "LM Studio";
+  }
+  return "OpenAI";
 }
 
 export function supportsExactInputTokenCount(provider: AIProvider): boolean {
@@ -37,6 +49,10 @@ export function shouldUseExactInputTokenCount(params: {
 export function getModel(provider = getProvider()): string {
   if (provider === "openrouter") {
     return readEnvValue("OPENROUTER_MODEL") ?? DEFAULT_OPENROUTER_MODEL;
+  }
+
+  if (provider === "lmstudio") {
+    return readEnvValue("LMSTUDIO_MODEL") ?? DEFAULT_LMSTUDIO_MODEL;
   }
 
   return readEnvValue("OPENAI_MODEL") ?? DEFAULT_OPENAI_MODEL;

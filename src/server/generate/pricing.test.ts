@@ -28,6 +28,20 @@ describe("estimateTextTokenCostUsd", () => {
     expect(result.pricing.outputPerMillionUsd).toBe(4.5);
     expect(result.costUsd).toBe(5.25);
   });
+
+  it("treats LM Studio generations as zero-cost local runs", () => {
+    const result = estimateTextTokenCostUsd(
+      "local-model",
+      1_000_000,
+      1_000_000,
+      "lmstudio",
+    );
+
+    expect(result.pricingModel).toBe("lmstudio-local");
+    expect(result.pricing.inputPerMillionUsd).toBe(0);
+    expect(result.pricing.outputPerMillionUsd).toBe(0);
+    expect(result.costUsd).toBe(0);
+  });
 });
 
 describe("normalizeGenerationUsage", () => {
@@ -50,6 +64,28 @@ describe("normalizeGenerationUsage", () => {
       totalTokens: 200,
       cachedInputTokens: 30,
       reasoningTokens: 12,
+    });
+  });
+
+  it("maps chat-completions usage fields into the shared token usage shape", () => {
+    const result = normalizeGenerationUsage({
+      prompt_tokens: 90,
+      completion_tokens: 45,
+      total_tokens: 135,
+      prompt_tokens_details: {
+        cached_tokens: 12,
+      },
+      completion_tokens_details: {
+        reasoning_tokens: 5,
+      },
+    });
+
+    expect(result).toEqual({
+      inputTokens: 90,
+      outputTokens: 45,
+      totalTokens: 135,
+      cachedInputTokens: 12,
+      reasoningTokens: 5,
     });
   });
 });

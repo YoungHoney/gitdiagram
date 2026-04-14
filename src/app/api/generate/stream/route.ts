@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { after } from "next/server";
 
 import type { GenerationTokenUsage } from "~/features/diagram/cost";
-import { diagramGraphSchema, MAX_GRAPH_ATTEMPTS } from "~/features/diagram/graph";
+import {
+  diagramGraphSchema,
+  MAX_GRAPH_ATTEMPTS,
+  type DiagramGraph,
+} from "~/features/diagram/graph";
 import type { ArtifactVisibility } from "~/server/storage/types";
 import { revalidateBrowseIndexCache } from "~/app/browse/data";
 import {
@@ -41,6 +45,7 @@ import {
   shouldUseExactInputTokenCount,
 } from "~/server/generate/model-config";
 import { generateStructuredOutput, streamCompletion } from "~/server/generate/openai";
+import { StructuredOutputError } from "~/server/generate/openai";
 import { validateMermaidSyntax } from "~/server/generate/mermaid";
 import { SYSTEM_FIRST_PROMPT, SYSTEM_GRAPH_PROMPT } from "~/server/generate/prompts";
 import {
@@ -229,7 +234,7 @@ export async function POST(request: Request) {
           const providerLabel = getProviderLabel(provider);
           const model = getModel(provider);
 
-          if (isComplimentaryGateEnabled() && !apiKey) {
+          if (isComplimentaryGateEnabled() && !apiKey && provider !== "lmstudio") {
             if (provider !== "openai") {
               const error = getComplimentaryProviderMismatchMessage();
               audit = withFailure(
@@ -412,7 +417,12 @@ export async function POST(request: Request) {
             };
           }
 
-          if (tokenCount > 50000 && tokenCount < 195000 && !apiKey) {
+          if (
+            tokenCount > 50000 &&
+            tokenCount < 195000 &&
+            !apiKey &&
+            provider !== "lmstudio"
+          ) {
             const error =
               `File tree and README combined exceeds token limit (50,000). This repository is too large for free generation. Provide your own ${providerLabel} API key to continue.`;
             audit = withFailure(audit, {
@@ -511,6 +521,7 @@ export async function POST(request: Request) {
                 model,
                 usage: explanationUsage,
                 approximate: false,
+                provider,
               }),
               createdAt: new Date().toISOString(),
             });
@@ -525,7 +536,7 @@ export async function POST(request: Request) {
           audit = withExplanation(audit, explanation);
 
           const fileTreeLookup = buildFileTreeLookup(githubData.fileTree);
-          let validGraph = null;
+          let validGraph: DiagramGraph | null = null;
           let validationFeedback: string | undefined;
           let previousGraphRaw: string | undefined;
 
@@ -551,25 +562,72 @@ export async function POST(request: Request) {
               graph_attempts: audit.graphAttempts,
             });
 
-            const { output: graph, rawText, usage } = await generateStructuredOutput({
-              provider,
-              model,
-              systemPrompt: SYSTEM_GRAPH_PROMPT,
-              userPrompt: toTaggedMessage({
-                explanation,
-                file_tree: githubData.fileTree,
-                repo_owner: username,
-                repo_name: repo,
-                previous_graph: previousGraphRaw,
-                validation_feedback: validationFeedback,
-              }),
-              schema: diagramGraphSchema,
-              schemaName: "diagram_graph",
-              apiKey,
-              reasoningEffort: "low",
-              maxOutputTokens: GRAPH_MAX_OUTPUT_TOKENS,
-              signal: generationAbortController.signal,
-            });
+            let graph: DiagramGraph;
+            let rawText = "";
+            let usage: GenerationTokenUsage | null = null;
+            try {
+              const result = await generateStructuredOutput({
+                provider,
+                model,
+                systemPrompt: SYSTEM_GRAPH_PROMPT,
+                userPrompt: toTaggedMessage({
+                  explanation,
+                  file_tree: githubData.fileTree,
+                  repo_owner: username,
+                  repo_name: repo,
+                  previous_graph: previousGraphRaw,
+                  validation_feedback: validationFeedback,
+                }),
+                schema: diagramGraphSchema,
+                schemaName: "diagram_graph",
+                apiKey,
+                reasoningEffort: "low",
+                maxOutputTokens: GRAPH_MAX_OUTPUT_TOKENS,
+                signal: generationAbortController.signal,
+              });
+              graph = result.output;
+              rawText = result.rawText;
+              usage = result.usage;
+            } catch (error) {
+              if (isAbortError(error)) {
+                throw error;
+              }
+
+              const errorMessage =
+                error instanceof Error
+                  ? error.message
+                  : "Structured graph output failed.";
+              const rawOutput =
+                error instanceof StructuredOutputError ? error.rawText ?? "" : "";
+
+              validationFeedback = errorMessage;
+              previousGraphRaw = rawOutput || previousGraphRaw;
+
+              const attemptAudit = {
+                attempt,
+                rawOutput,
+                graph: null,
+                validationFeedback: errorMessage,
+                status: "failed" as const,
+                createdAt: new Date().toISOString(),
+              };
+
+              audit = withGraphAttempt(audit, attemptAudit);
+              audit = withTimelineEvent(
+                audit,
+                "graph_validating",
+                `Graph output could not be parsed on attempt ${attempt}/${MAX_GRAPH_ATTEMPTS}.`,
+              );
+
+              send({
+                status: "graph_validating",
+                session_id: audit.sessionId,
+                message: `Graph output could not be parsed on attempt ${attempt}/${MAX_GRAPH_ATTEMPTS}.`,
+                validation_error: errorMessage,
+                graph_attempts: audit.graphAttempts,
+              });
+              continue;
+            }
 
             if (usage) {
               actualUsages.push(usage);
@@ -582,6 +640,7 @@ export async function POST(request: Request) {
                   model,
                   usage,
                   approximate: false,
+                  provider,
                 }),
                 createdAt: new Date().toISOString(),
               });
@@ -714,6 +773,7 @@ export async function POST(request: Request) {
                 model,
                 usage: sumGenerationUsage(...actualUsages),
                 approximate: false,
+                provider,
               })
             : {
                 ...estimate.costSummary,

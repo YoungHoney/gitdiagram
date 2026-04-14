@@ -7,7 +7,14 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 
-import { readRequiredEnv } from "./config";
+import { isLocalStorageProvider, readRequiredEnv } from "./config";
+import {
+  deleteLocalObject,
+  getLocalJsonObject,
+  listLocalObjects,
+  localObjectExists,
+  putLocalJsonObject,
+} from "./local";
 
 let client: S3Client | null = null;
 
@@ -45,6 +52,10 @@ export async function getJsonObject<T>(
   bucket: string,
   key: string,
 ): Promise<T | null> {
+  if (isLocalStorageProvider()) {
+    return getLocalJsonObject<T>(bucket, key);
+  }
+
   try {
     const response = await getClient().send(
       new GetObjectCommand({
@@ -72,6 +83,11 @@ export async function putJsonObject(
   key: string,
   payload: unknown,
 ): Promise<void> {
+  if (isLocalStorageProvider()) {
+    await putLocalJsonObject(bucket, key, payload);
+    return;
+  }
+
   await getClient().send(
     new PutObjectCommand({
       Bucket: bucket,
@@ -83,6 +99,11 @@ export async function putJsonObject(
 }
 
 export async function deleteObject(bucket: string, key: string): Promise<void> {
+  if (isLocalStorageProvider()) {
+    await deleteLocalObject(bucket, key);
+    return;
+  }
+
   await getClient().send(
     new DeleteObjectCommand({
       Bucket: bucket,
@@ -95,6 +116,10 @@ export async function objectExists(
   bucket: string,
   key: string,
 ): Promise<boolean> {
+  if (isLocalStorageProvider()) {
+    return localObjectExists(bucket, key);
+  }
+
   try {
     await getClient().send(
       new HeadObjectCommand({
@@ -121,6 +146,10 @@ export async function listObjects(
   bucket: string,
   prefix: string,
 ): Promise<ListedBucketObject[]> {
+  if (isLocalStorageProvider()) {
+    return listLocalObjects(bucket, prefix);
+  }
+
   const objects: ListedBucketObject[] = [];
   let continuationToken: string | undefined;
 

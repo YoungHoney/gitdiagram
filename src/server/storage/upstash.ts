@@ -1,4 +1,8 @@
-import { readRequiredEnv } from "~/server/storage/config";
+import {
+  isLocalStorageProvider,
+  readRequiredEnv,
+} from "~/server/storage/config";
+import { deleteLocalKv, getLocalKv, setLocalKv } from "~/server/storage/local";
 
 function getBaseUrl() {
   return readRequiredEnv("UPSTASH_REDIS_REST_URL").replace(/\/$/, "");
@@ -33,6 +37,38 @@ async function execute<T>(path: string, body: unknown): Promise<T> {
 }
 
 export async function upstashCommand<T>(command: unknown[]): Promise<T> {
+  if (isLocalStorageProvider()) {
+    const [operation, key, value, expirationKeyword, ttlSeconds] = command;
+    const normalizedOperation =
+      typeof operation === "string" ? operation.toUpperCase() : "";
+
+    if (normalizedOperation === "GET" && typeof key === "string") {
+      return (await getLocalKv(key)) as T;
+    }
+
+    if (normalizedOperation === "DEL" && typeof key === "string") {
+      await deleteLocalKv(key);
+      return 1 as T;
+    }
+
+    if (
+      normalizedOperation === "SET" &&
+      typeof key === "string" &&
+      typeof value === "string"
+    ) {
+      const ttl =
+        expirationKeyword === "EX" && typeof ttlSeconds === "number"
+          ? ttlSeconds
+          : undefined;
+      await setLocalKv(key, value, ttl);
+      return "OK" as T;
+    }
+
+    throw new Error(
+      `Unsupported local Upstash command: ${JSON.stringify(command)}`,
+    );
+  }
+
   return execute<T>("", command);
 }
 

@@ -1,3 +1,8 @@
+import { isLocalStorageProvider } from "~/server/storage/config";
+import {
+  commitLocalQuotaUsedTokens,
+  getLocalQuotaUsedTokens,
+} from "~/server/storage/local";
 import { upstashEval } from "~/server/storage/upstash";
 import { resolvePricingModel } from "~/server/generate/pricing";
 
@@ -48,6 +53,16 @@ export async function checkQuotaInUpstash(params: {
   tokenLimit: number;
   requestedTokens: number;
 }): Promise<{ admitted: boolean; usage: DailyQuotaUsage }> {
+  if (isLocalStorageProvider()) {
+    const usedTokens = await getLocalQuotaUsedTokens(
+      buildQuotaKey(params.quotaDateUtc, params.quotaBucket),
+    );
+    return {
+      admitted: usedTokens + params.requestedTokens <= params.tokenLimit,
+      usage: { usedTokens },
+    };
+  }
+
   const result = await upstashEval<[number, number]>({
     script: CHECK_SCRIPT,
     keys: [buildQuotaKey(params.quotaDateUtc, params.quotaBucket)],
@@ -67,6 +82,18 @@ export async function commitQuotaUsageInUpstash(params: {
   quotaBucket: string;
   committedTokens: number;
 }): Promise<DailyQuotaUsage> {
+  if (isLocalStorageProvider()) {
+    const usedTokens = await commitLocalQuotaUsedTokens({
+      key: buildQuotaKey(params.quotaDateUtc, params.quotaBucket),
+      committedTokens: params.committedTokens,
+      ttlSeconds: QUOTA_TTL_SECONDS,
+    });
+
+    return {
+      usedTokens,
+    };
+  }
+
   const usedTokens = await upstashEval<number>({
     script: FINALIZE_SCRIPT,
     keys: [buildQuotaKey(params.quotaDateUtc, params.quotaBucket)],
